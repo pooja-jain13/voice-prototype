@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-   <script type="text/javascript">
+    <script type="text/javascript">
     (function(c,l,a,r,i,t,y){
         c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
         t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
@@ -830,9 +830,9 @@ const DEFAULT_SCRIPT='1 banana, 1/2 cup of strawberries, 1/2 cup milk.';
 const OLD_SCRIPTS=['One cup of toor dal, two carrots, a cup of green beans, one onion, two tomatoes, one tablespoon sambar powder, half teaspoon turmeric, two tablespoons ghee, salt to taste.'];
 const CARD="Strawberry Banana Smoothie — serves 1\n\n• 1 banana\n• ½ cup strawberries\n• ½ cup milk";
 const TASK="You just made a strawberry banana smoothie for breakfast and want to track it. Starting from the Today screen, save it in the app as a recipe called “Strawberry Banana Smoothie” that serves 1. The ingredients are on this card.";
-const CFG=Object.assign({bcMeals:'snacks',bcDelay:'5',aiCard:'type',engine:'auto',lang:'en-US',trigger:'focus',plant:'off',showAd:true,bulkDefault:true,script:DEFAULT_SCRIPT},store.get('vp_cfg2',{}));
+const CFG=Object.assign({bcMeals:'snacks',bcDelay:'7.5',aiCard:'type',engine:'auto',lang:'en-US',trigger:'focus',plant:'off',showAd:true,bulkDefault:true,script:DEFAULT_SCRIPT},store.get('vp_cfg2',{}));
 const saveCfg=()=>store.set('vp_cfg2',CFG);
-if(!CFG.bcDelayV2){CFG.bcDelay='5';CFG.bcDelayV2=true;saveCfg()} // new default: 5 s (overrides the old saved 10 s once)
+if(!CFG.bcDelayV3){CFG.bcDelay='7.5';CFG.bcDelayV2=true;CFG.bcDelayV3=true;saveCfg()} // new default: 7.5 s (overrides older saved values once)
 if(!CFG.script||OLD_SCRIPTS.includes(CFG.script.trim())){CFG.script=DEFAULT_SCRIPT;saveCfg()} // replace the old saved sambar script
 const ERR_TYPES=new Set(['mic_denied','mic_prompt_dismissed','no_speech','speech_error','voice_unavailable','save_blocked','edit_invalid','added_with_unresolved','parse_empty','observed_error']);
 
@@ -1099,14 +1099,14 @@ function renderSearch(){
 function barcodeEligible(){const m=CFG.bcMeals;return m!=='off'&&(m==='all'||S.meal==='Snacks')}
 function scheduleBarcode(){
  if(!barcodeEligible()||S.bc.shown||S.bc.used||S.bc.dueAt||NAV.tab==='recipes'||!S.query.trim())return;
- S.bc.typingAt=Date.now();S.bc.dueAt=Date.now()+(+CFG.bcDelay||5)*1000;log('barcode_sheet_scheduled',{delay_s:+CFG.bcDelay||5,meal:S.meal});
+ S.bc.typingAt=Date.now();S.bc.dueAt=Date.now()+(+CFG.bcDelay||7.5)*1000;log('barcode_sheet_scheduled',{delay_s:+CFG.bcDelay||7.5,meal:S.meal});
 }
 let SCAN_OPEN=false;
 function barcodeTick(){
  if(!S.bc.dueAt||S.bc.shown)return;
  if(!NAV.search||NAV.add){S.bc.dueAt=0;return} // left the search screen: wait until they type again
  if(Date.now()<S.bc.dueAt||VOPEN||SHEET||SCAN_OPEN||COACH_OPEN||Date.now()-sheetClosedAt<2000)return; // never on top of (or right after) another sheet or the voice flow
- S.bc.shown=true;S.bc.dueAt=0;const qi=$('#qInput');if(qi)qi.blur();$('#toast').classList.remove('show');
+ S.bc.shown=true;S.bc.dueAt=0;$('#toast').classList.remove('show');
  log('barcode_sheet_shown',{meal:S.meal,query:S.query,sec_since_typing:+((Date.now()-S.bc.typingAt)/1000).toFixed(1),ai_card_visible:!!(S.aiCard.shown&&!S.aiCard.dismissed)});
  openSheet('barcode');
 }
@@ -1253,7 +1253,27 @@ function bindEdit(){
  q.addEventListener('input',()=>{EDIT.qty=q.value;$('#ePrev').innerHTML=prevHTML()});
  u.addEventListener('change',()=>{EDIT.unit=u.value;EDIT.unitTouched=true;$('#ePrev').innerHTML=prevHTML()});
 }
+/* Like a native iOS sheet: if the participant is typing, the keyboard closes first, then the sheet slides up fully visible. */
+let KB_FIELD=null;
+// focus() must run inside the tap itself or iPhone won't bring the keyboard back
+function refocusTyping(fallback){const f=KB_FIELD&&KB_FIELD.isConnected?KB_FIELD:fallback;KB_FIELD=null;if(f){try{f.focus({preventScroll:true})}catch(e){f.focus()}}}
 function openSheet(type){
+ const ae=document.activeElement,typing=type!=='edit'&&ae&&(ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.isContentEditable);
+ if(typing){
+  const field=ae.id||ae.name||ae.getAttribute('placeholder')||ae.tagName.toLowerCase();
+  log('keyboard_dismissed_by_sheet',{sheet:type,field,chars_in_field:(ae.value||'').length});
+  KB_FIELD=ae;ae.blur();SHEET=type;sheetAt=Date.now();
+  const touch=window.matchMedia&&matchMedia('(pointer:coarse)').matches;
+  if(touch){ // wait for the keyboard to finish sliding away so the sheet isn't drawn into a shrunken screen
+   const vv=window.visualViewport,start=Date.now();let done=false;
+   const go=()=>{if(done)return;done=true;if(vv)vv.removeEventListener('resize',onR);if(SHEET===type)showSheet(type)};
+   const onR=()=>{if(vv&&vv.height>=window.innerHeight-40&&Date.now()-start>120)setTimeout(go,60)};
+   if(vv)vv.addEventListener('resize',onR);setTimeout(go,450);return;
+  }
+ }
+ showSheet(type);
+}
+function showSheet(type){
  SHEET=type;sheetAt=Date.now();const L=$('#layer');
  const html={upsell:upsellHTML,discard:discardHTML,paywall:paywallHTML,edit:editHTML,barcode:barcodeHTML,suggest:suggestHTML}[type]();L.dataset.type=type;
  L.innerHTML=`<div class="backdrop" data-act="backdrop"></div><div class="sheet sheet-${type}">${html}</div>`;
@@ -1472,7 +1492,7 @@ const ACT={
   if(f.added){S.logged[S.meal].push(diaryEntry(f,'food'));S.visitAdded.push(f.name);toast(`Added to ${S.meal}`)}else{unlogSource(f.id);const k=S.visitAdded.lastIndexOf(f.name);if(k>=0)S.visitAdded.splice(k,1)}refreshRows()},
  'search-clear'(){log('search_cleared',{query:S.query});S.query='';const qi=$('#qInput');if(qi){qi.value='';qi.focus()}refreshRows()},
  'bc-try'(){log('barcode_try',{meal:S.meal});closeSheet(()=>openScanner())},
- 'bc-keep'(){log('barcode_keep_typing');closeSheet(()=>{const qi=$('#qInput');if(qi)qi.focus()})},
+ 'bc-keep'(){log('barcode_keep_typing');refocusTyping($('#qInput'));closeSheet()},
  'bc-close'(){log('barcode_close_x');closeSheet()},
  'barcode-tile'(){log('barcode_tile_tap',{meal:S.meal});if(S.bc.used){openSheet('paywall');return}if(!S.bc.shown){S.bc.shown=true;S.bc.dueAt=0;log('barcode_sheet_shown',{meal:S.meal,trigger:'tile'})}openSheet('barcode')},
  'scan-cancel'(){log('barcode_scan_cancel',{stage:$('#scan').classList.contains('found')?'found':'scanning'});closeScanner()},
@@ -1529,7 +1549,7 @@ const ACT={
  'edit-ing'(el){openEdit('recipe',+el.dataset.i)},
  'backdrop'(){const s=SHEET;if(s==='suggest'){ACT['sg-close']();return}if(s==='barcode'){log('barcode_dismiss_outside');closeSheet();return}if(s==='upsell'){log('upsell_dismiss_outside');closeSheet()}else if(s==='edit'){log('edit_cancel',{via:'outside'});closeSheet()}else{log(s+'_dismiss');closeSheet()}},
  'upsell-try'(){log('upsell_try');closeSheet();setTimeout(openVoice,150)},
- 'upsell-keep'(){log('upsell_keep_typing');const ctx=S.upsellCtx;closeSheet(()=>{if(ctx==='add-ingredient-tap')openEdit('recipe-new');else{const fb=$('#fBulk');if(fb)fb.focus()}})},
+ 'upsell-keep'(){log('upsell_keep_typing');const ctx=S.upsellCtx;if(ctx==='add-ingredient-tap'){KB_FIELD=null;closeSheet(()=>openEdit('recipe-new'))}else{refocusTyping($('#fBulk'));closeSheet()}},
  'upsell-close'(){log('upsell_close_x');closeSheet()},
  'mic'(){micStart()},
  'mic-done'(){userStop(false)},
@@ -1652,7 +1672,7 @@ function renderPanel(){
   <label class="p-set">When the upsell appears ${sel('trigger',[['focus','When they tap the Ingredients box (or Add Ingredient)'],['load','2 seconds after Add Recipe opens'],['off','Never (control group)']])}</label>
   <label class="p-set">AI Coach card in food search ${sel('aiCard',[['type','As soon as they start typing'],['after2','After 2+ minutes in search, while typing'],['off','Never']])}</label>
   <label class="p-set">Barcode scan half sheet ${sel('bcMeals',[['snacks','Snacks search only'],['all','Every meal’s search'],['off','Never']])}</label>
-  <label class="p-set">Barcode sheet delay after they start typing ${sel('bcDelay',[['5','5 seconds'],['10','10 seconds'],['15','15 seconds'],['20','20 seconds'],['30','30 seconds'],['60','1 minute']])}<span class="p-sub" style="display:block">The AI Coach card appears right away; the barcode sheet waits this long so the two never show at once. It also waits if another sheet or the voice flow is open.</span></label>
+  <label class="p-set">Barcode sheet delay after they start typing ${sel('bcDelay',[['5','5 seconds'],['7.5','7.5 seconds'],['10','10 seconds'],['15','15 seconds'],['20','20 seconds'],['30','30 seconds'],['60','1 minute']])}<span class="p-sub" style="display:block">The AI Coach card appears right away; the barcode sheet waits this long so the two never show at once. It also waits if another sheet or the voice flow is open.</span></label>
   <label class="p-set">Bulk Import toggle starts ${sel('bulkDefault',[['true','On (as in Figma)'],['false','Off']])}</label>
   <label class="p-set">Planted parsing error ${sel('plant',[['off','None: show real results'],['unrec','Last item shows as “not recognized”'],['wrong','Last item silently matched to the wrong food']])}</label>
   <label class="p-check"><input type="checkbox" data-pset="showAd" ${CFG.showAd?'checked':''}> Show the ad banners</label>
